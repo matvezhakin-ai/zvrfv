@@ -1,0 +1,972 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>vox — голосовая комната</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0d0e10; --bg2:#141519; --line:#212428; --line2:#2d3036;
+    --text:#e8eaec; --dim:#8d939b; --faint:#585e66;
+    --acc:#f4f5f7; --acc-soft:rgba(244,245,247,.08);
+    --red:#e0564d;
+    --mono:'JetBrains Mono',ui-monospace,monospace;
+    --sans:'Golos Text','Segoe UI',sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{background:var(--bg);color:var(--text);font-family:var(--sans);-webkit-font-smoothing:antialiased}
+  ::selection{background:rgba(244,245,247,.25)}
+  ::-webkit-scrollbar{width:10px}
+  ::-webkit-scrollbar-thumb{background:#222427;border:3px solid var(--bg);border-radius:6px}
+  button{font-family:var(--sans)}
+  :focus-visible{outline:1px solid var(--acc);outline-offset:3px}
+  [hidden]{display:none!important}
+
+  /* ---------- экран входа ---------- */
+  #gate{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:var(--bg);z-index:50;transition:opacity .45s ease,visibility .45s}
+  #gate.gone{opacity:0;visibility:hidden}
+  .gate-inner{width:min(360px,86vw)}
+  .logo{font-size:58px;font-weight:600;letter-spacing:-.045em;line-height:1}
+  .logo span{color:var(--acc)}
+  .tagline{font-family:var(--mono);font-size:12px;color:var(--dim);margin-top:12px;letter-spacing:.03em}
+  #gateCanvas{display:block;width:100%;height:36px;margin:34px 0 30px}
+  .field span{display:block;font-family:var(--mono);font-size:11px;color:var(--faint);letter-spacing:.1em;text-transform:uppercase;margin-bottom:4px}
+  .field input{width:100%;background:transparent;border:0;border-bottom:1px solid var(--line2);color:var(--text);font:500 17px var(--sans);padding:10px 2px;outline:none;transition:border-color .25s}
+  .field input::placeholder{color:var(--faint)}
+  .field input:focus{border-color:var(--acc)}
+  .field input.err{border-color:var(--red)}
+  #enterBtn{margin-top:28px;width:100%;display:flex;justify-content:space-between;align-items:center;background:var(--acc);color:#0c0d0f;border:0;padding:14px 18px;font:600 15px var(--sans);letter-spacing:.02em;cursor:pointer;transition:filter .2s,transform .15s}
+  #enterBtn:hover{filter:brightness(.93)}
+  #enterBtn:active{transform:scale(.985)}
+  #enterBtn svg{width:18px;height:18px}
+  .hint{margin-top:20px;font-family:var(--mono);font-size:11px;color:var(--faint);line-height:1.75}
+
+  /* ---------- каркас ---------- */
+  #app{min-height:100vh;display:flex;flex-direction:column;animation:appIn .5s ease both}
+  @keyframes appIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  .shell{width:min(760px,100% - 48px);margin:0 auto}
+  #app>.main-shell{flex:1;display:flex;flex-direction:column}
+  main{flex:1;padding:46px 0 34px}
+
+  /* ---------- шапка ---------- */
+  .top{display:flex;align-items:center;gap:14px;padding:18px 0}
+  .brand{font-weight:600;font-size:18px;letter-spacing:-.02em}
+  .sep{width:1px;height:16px;background:var(--line2)}
+  .roomtag{font-family:var(--mono);font-size:12.5px;color:var(--dim)}
+  .status{margin-left:auto;display:flex;align-items:center;gap:8px;font-family:var(--mono);font-size:12px;color:var(--dim)}
+  .dot-live{width:7px;height:7px;border-radius:50%;background:var(--faint);transition:background .3s}
+  .top.live .dot-live{background:var(--acc);animation:pulse 2s ease-in-out infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+  .iconbtn{width:34px;height:34px;display:grid;place-items:center;background:transparent;border:1px solid var(--line2);color:var(--dim);cursor:pointer;transition:.2s;flex:none}
+  .iconbtn:hover{color:var(--text);border-color:var(--dim)}
+  .iconbtn svg{width:15px;height:15px}
+
+  /* ---------- полоса эфира ---------- */
+  .waveband{position:relative;border-top:1px solid var(--line);border-bottom:1px solid var(--line);height:64px}
+  #wave{position:absolute;inset:0;width:100%;height:100%;display:block}
+  .wlbl{position:absolute;top:50%;transform:translateY(-50%);left:max(24px,calc((100vw - 760px)/2));font-family:var(--mono);font-size:10.5px;letter-spacing:.18em;text-transform:uppercase;color:var(--faint);pointer-events:none;transition:color .3s}
+  .wlbl.on{color:var(--acc)}
+
+  /* ---------- канал ---------- */
+  .ch-title{font-size:clamp(34px,6vw,54px);font-weight:600;letter-spacing:-.025em;line-height:1.05;text-transform:uppercase;word-break:break-word}
+  .ch-sub{margin-top:12px;font-family:var(--mono);font-size:12.5px;color:var(--dim)}
+  .ch-sub b{color:var(--acc);font-weight:500}
+
+  /* ---------- участники ---------- */
+  #roster{list-style:none;margin-top:34px;border-top:1px solid var(--line)}
+  .row{display:flex;align-items:center;gap:16px;padding:13px 2px;border-bottom:1px solid var(--line);transition:background .2s;animation:rowIn .35s ease both}
+  @keyframes rowIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+  .row:hover{background:rgba(255,255,255,.015)}
+  .avatar{position:relative;width:42px;height:42px;border-radius:50%;display:grid;place-items:center;font:500 15px var(--mono);background:var(--bg2);border:1px solid var(--ac,#555);color:var(--ac,#999);flex:none;transition:opacity .3s}
+  .avatar::after{content:'';position:absolute;inset:-1px;border-radius:50%;border:1px solid var(--acc);opacity:var(--l,0)}
+  .who{flex:1;min-width:0;display:flex;align-items:baseline;gap:10px}
+  .nm{font-size:16.5px;font-weight:500;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:color .3s}
+  .tag{font-family:var(--mono);font-size:10.5px;color:var(--faint);letter-spacing:.06em}
+  .bars{display:flex;align-items:center;gap:3px;height:26px;flex:none}
+  .bars i{display:block;width:2.5px;height:2px;background:var(--acc);border-radius:1px;opacity:.9}
+  .mi{display:none;width:16px;height:16px;color:var(--faint);flex:none}
+  .mi svg{width:16px;height:16px}
+  .row.muted .bars{display:none}
+  .row.muted .mi{display:block}
+  .row.muted .avatar{opacity:.55}
+  .row.muted .nm{color:var(--dim)}
+
+  /* ---------- пустое состояние ---------- */
+  .empty{margin-top:30px;border:1px dashed var(--line2);padding:32px 28px;display:none;flex-direction:column;gap:12px;align-items:flex-start}
+  .e-ic{color:var(--faint)}
+  .e-ic svg{width:22px;height:22px}
+  .e-t{font-size:17px;font-weight:600;letter-spacing:-.01em}
+  .empty p{color:var(--dim);font-size:14.5px;max-width:56ch;line-height:1.6}
+  .linkbtn{background:transparent;border:1px solid var(--acc);color:var(--acc);padding:10px 16px;font:500 13.5px var(--sans);cursor:pointer;display:flex;gap:9px;align-items:center;transition:.2s}
+  .linkbtn:hover{background:var(--acc-soft)}
+  .linkbtn svg{width:14px;height:14px}
+
+  /* ---------- панель управления ---------- */
+  .dock{display:flex;gap:10px;padding:20px 0 28px}
+  #joinBtn{flex:1;display:flex;align-items:center;justify-content:center;gap:10px;padding:15px;border:1px solid var(--acc);color:var(--acc);background:transparent;font:600 14px var(--sans);letter-spacing:.05em;cursor:pointer;text-transform:uppercase;transition:.2s}
+  #joinBtn:hover{background:var(--acc-soft)}
+  #joinBtn:disabled{opacity:.55;cursor:default}
+  #joinBtn.stop{border-color:var(--red);color:var(--red)}
+  #joinBtn.stop:hover{background:rgba(224,86,77,.1)}
+  #joinBtn svg{width:17px;height:17px}
+  .sq{width:52px;flex:none;border:1px solid var(--line2);background:transparent;color:var(--dim);display:grid;place-items:center;cursor:pointer;transition:.2s}
+  .sq:hover:not(:disabled){color:var(--text)}
+  .sq.on{border-color:var(--red);color:var(--red)}
+  .sq:disabled{opacity:.35;cursor:default}
+  .sq svg{width:19px;height:19px}
+
+  /* ---------- тосты ---------- */
+  #toasts{position:fixed;bottom:110px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:8px;z-index:100;pointer-events:none;align-items:center;width:max-content;max-width:90vw}
+  .toast{background:var(--bg2);border:1px solid var(--line2);color:var(--text);font:400 13px var(--mono);padding:9px 16px;opacity:0;transform:translateY(8px);transition:.3s}
+  .toast.in{opacity:1;transform:none}
+  .toast.err{border-color:rgba(224,86,77,.55);color:#f0a09b}
+
+  @media (max-width:600px){
+    .shell{width:calc(100% - 36px)}
+    .row{gap:12px}
+    .avatar{width:38px;height:38px}
+    .bars{gap:2px}
+    .bars i{width:2px}
+    .waveband{height:54px}
+    main{padding:34px 0 26px}
+    .roomtag{display:none}
+  }
+</style>
+</head>
+<body>
+
+<!-- экран входа -->
+<div id="gate">
+  <div class="gate-inner">
+    <div class="logo">vox<span>.</span></div>
+    <div class="tagline">p2p голосовая комната · без серверов и регистраций</div>
+    <canvas id="gateCanvas"></canvas>
+    <label class="field">
+      <span>как вас зовут</span>
+      <input id="nameInput" maxlength="24" placeholder="имя" autocomplete="off" spellcheck="false"/>
+    </label>
+    <button id="enterBtn">войти в канал <span id="enterArrow"></span></button>
+    <div class="hint">наденьте наушники — так без эха.<br>страница должна быть открыта по https<br>(github pages, netlify drop и т.п.)</div>
+  </div>
+</div>
+
+<!-- приложение -->
+<div id="app" hidden>
+  <div class="shell">
+    <header class="top" id="topbar">
+      <div class="brand">vox<span>.</span></div>
+      <div class="sep"></div>
+      <div class="roomtag" id="roomTag"></div>
+      <div class="status"><span class="dot-live"></span><span id="statusText">вне канала</span></div>
+      <button class="iconbtn" id="linkBtn" title="Скопировать ссылку-приглашение" aria-label="Скопировать ссылку"></button>
+    </header>
+  </div>
+
+  <div class="waveband">
+    <canvas id="wave"></canvas>
+    <div class="wlbl" id="waveLbl">ожидание</div>
+  </div>
+
+  <div class="shell main-shell">
+    <main>
+      <h1 class="ch-title" id="chTitle"></h1>
+      <div class="ch-sub" id="chSub"></div>
+      <ul id="roster"></ul>
+      <div class="empty" id="empty">
+        <div class="e-ic" id="emptyIcon"></div>
+        <div class="e-t" id="emptyTitle"></div>
+        <p id="emptyText"></p>
+        <button class="linkbtn" id="emptyLink"></button>
+      </div>
+    </main>
+    <footer class="dock">
+      <button id="joinBtn"></button>
+      <button id="micBtn" class="sq" title="Микрофон" aria-label="Микрофон"></button>
+      <button id="spkBtn" class="sq" title="Звук" aria-label="Звук"></button>
+    </footer>
+  </div>
+</div>
+
+<div id="toasts"></div>
+
+<script type="module">
+/* ============================================================
+   vox — p2p голосовая комната в одном файле
+   сигналинг: публичные MQTT-брокеры поверх WebSocket (wss),
+   медиа: WebRTC mesh напрямую между браузерами.
+   точка встречи — комната = топик на брокере, хост не нужен.
+   ============================================================ */
+
+// ---------- утилиты и иконки ----------
+const $ = s => document.querySelector(s)
+const svg = p => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`
+
+const I = {
+  mic:    svg('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"/><path d="M12 18v3"/>'),
+  micOff: svg('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"/><path d="M12 18v3"/><path d="M4 4l16 16"/>'),
+  spk:    svg('<path d="M4 9.5v5h3.2L13 19V5L7.2 9.5H4z"/><path d="M16.5 9.2a4 4 0 0 1 0 5.6"/><path d="M19 6.9a7.4 7.4 0 0 1 0 10.2"/>'),
+  spkOff: svg('<path d="M4 9.5v5h3.2L13 19V5L7.2 9.5H4z"/><path d="M16.5 9.5l5 5"/><path d="M21.5 9.5l-5 5"/>'),
+  link:   svg('<path d="M10.5 13.5a4 4 0 0 0 5.7 0l3.3-3.3a4 4 0 1 0-5.7-5.7l-1.3 1.3"/><path d="M13.5 10.5a4 4 0 0 0-5.7 0l-3.3 3.3a4 4 0 1 0 5.7 5.7l1.3-1.3"/>'),
+  exit:   svg('<path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4"/><path d="M15 8l4 4-4 4"/><path d="M19 12H9"/>'),
+  arrow:  svg('<path d="M4 12h15"/><path d="M13 6l6 6-6 6"/>'),
+  wave:   svg('<path d="M2 12c2.5 0 2.5-6 5-6s2.5 12 5 12 2.5-12 5-12 2.5 6 5 6"/>'),
+}
+
+const plural = (n, one, few, many) => {
+  const a = n % 10, b = n % 100
+  if (a === 1 && b !== 11) return one
+  if (a >= 2 && a <= 4 && (b < 12 || b > 14)) return few
+  return many
+}
+
+// ---------- комната = топик на брокере ----------
+const ROOM_ID = (() => {
+  let h = ''
+  try { h = decodeURIComponent(location.hash.replace(/^#/, '')).trim() } catch (e) {}
+  return (h || 'general').replace(/\s+/g, '-').slice(0, 48)
+})()
+function fnv1a(str){
+  let h = 2166136261
+  for (let i = 0; i < str.length; i++){ h ^= str.charCodeAt(i); h = Math.imul(h, 16777619) }
+  return (h >>> 0).toString(36)
+}
+const TOPIC = 'vox' + fnv1a('vox-room:' + ROOM_ID)   // только [a-z0-9] — безопасно для mqtt
+const HB    = TOPIC + '/hb'                          // канал присутствия
+const dmTopic = id => TOPIC + '/p/' + id             // личные сообщения сигналинга
+
+// ---------- состояние ----------
+const state = { name: '', joined: false, joining: false, muted: false, deafened: false, leaving: false }
+let myId = null
+let client = null            // mqtt-клиент
+let brokerIndex = 0
+let hbTimer = null, sweepTimer = null, offlineTimer = null
+let localStream = null, selfRow = null
+let audioCtx = null, mixAnalyser = null, mixBuf = null
+let selfSrc = null, selfAn = null, selfBuf = null, selfLevel = 0
+const peers = new Map()
+let dpr = Math.min(2, window.devicePixelRatio || 1)
+
+const rtcConfig = {
+  iceServers: [
+    { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
+    { urls: 'turn:openrelay.metered.ca:80',  username: 'openrelayproject', credential: 'openrelayproject' },
+    { urls: 'turn:openrelay.metered.ca:443?transport=tcp', username: 'openrelayproject', credential: 'openrelayproject' },
+  ],
+  iceCandidatePoolSize: 4,
+}
+
+// публичные брокеры: пробуем по очереди, первый живой выигрывает
+const BROKERS = [
+  'wss://broker.emqx.io:8084/mqtt',
+  'wss://broker.hivemq.com:8884/mqtt',
+  'wss://test.mosquitto.org:8081/mqtt',
+]
+
+// ---------- DOM ----------
+const gate = $('#gate'), gateCanvas = $('#gateCanvas'), gctx = gateCanvas.getContext('2d')
+const nameInput = $('#nameInput'), enterBtn = $('#enterBtn'), enterArrow = $('#enterArrow')
+const app = $('#app'), topbar = $('#topbar'), roomTag = $('#roomTag'), statusText = $('#statusText')
+const linkBtn = $('#linkBtn'), wave = $('#wave'), wctx = wave.getContext('2d'), waveLbl = $('#waveLbl')
+const chTitle = $('#chTitle'), chSub = $('#chSub'), roster = $('#roster')
+const empty = $('#empty'), emptyIcon = $('#emptyIcon'), emptyTitle = $('#emptyTitle'), emptyText = $('#emptyText'), emptyLink = $('#emptyLink')
+const joinBtn = $('#joinBtn'), micBtn = $('#micBtn'), spkBtn = $('#spkBtn')
+const toasts = $('#toasts')
+
+// ---------- тосты ----------
+function toast(msg, type){
+  const el = document.createElement('div')
+  el.className = 'toast' + (type ? ' ' + type : '')
+  el.textContent = msg
+  toasts.appendChild(el)
+  requestAnimationFrame(() => el.classList.add('in'))
+  setTimeout(() => { el.classList.remove('in'); setTimeout(() => el.remove(), 320) }, 2600)
+}
+
+// ---------- загрузка mqtt.js с резервных CDN ----------
+const CDN_MQTT = [
+  'https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js',
+  'https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js',
+  'https://cdnjs.cloudflare.com/ajax/libs/mqtt/5.10.1/mqtt.min.js',
+]
+function loadScript(src){
+  return new Promise((res, rej) => {
+    const s = document.createElement('script')
+    s.src = src
+    s.onload = () => res()
+    s.onerror = () => { s.remove(); rej(new Error('load fail')) }
+    document.head.appendChild(s)
+  })
+}
+async function loadMQTT(){
+  if (window.mqtt && typeof window.mqtt.connect === 'function') return
+  for (const u of CDN_MQTT){
+    try {
+      await loadScript(u)
+      if (window.mqtt && typeof window.mqtt.connect === 'function') return
+    } catch (e) {}
+  }
+  throw new Error('mqtt unavailable')
+}
+
+// ---------- WebAudio ----------
+function ensureAudio(){
+  if (audioCtx) return
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)()
+  mixAnalyser = audioCtx.createAnalyser()
+  mixAnalyser.fftSize = 2048
+  mixBuf = new Uint8Array(mixAnalyser.fftSize)
+}
+function rmsLevel(an, buf){
+  an.getByteTimeDomainData(buf)
+  let s = 0
+  for (let i = 0; i < buf.length; i++){ const v = (buf[i] - 128) / 128; s += v * v }
+  return Math.sqrt(s / buf.length)
+}
+
+// ---------- список участников (UI) ----------
+const AV = ['#e0a35c','#7fb5d9','#a98fd9','#d98f8f','#8fd0a5','#d9c87f']
+const avColor = name => AV[[...(name || '?')].reduce((a, c) => a + c.codePointAt(0), 0) % AV.length]
+
+function makeRow(name, self){
+  const li = document.createElement('li'); li.className = 'row'
+  const av = document.createElement('div'); av.className = 'avatar'
+  av.style.setProperty('--ac', avColor(name))
+  const ini = document.createElement('span'); ini.textContent = (name[0] || '?').toUpperCase()
+  av.appendChild(ini)
+  const who = document.createElement('div'); who.className = 'who'
+  const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = name
+  who.appendChild(nm)
+  if (self){ const tg = document.createElement('span'); tg.className = 'tag'; tg.textContent = 'вы'; who.appendChild(tg) }
+  const mi = document.createElement('span'); mi.className = 'mi'; mi.innerHTML = I.micOff
+  const bars = document.createElement('div'); bars.className = 'bars'
+  const barEls = []
+  for (let i = 0; i < 14; i++){ const b = document.createElement('i'); bars.appendChild(b); barEls.push(b) }
+  li.append(av, who, mi, bars)
+  roster.appendChild(li)
+  roster.classList.add('has')
+  return { row: li, avatar: av, avatarSpan: ini, nm, bars: barEls, name, level: 0, phase: Math.random() * 6.28 }
+}
+
+function addPeer(id){
+  const r = Object.assign(makeRow('…', false), {
+    id,
+    lastSeen: Date.now(),
+    discoveredAt: Date.now(),
+    lastAttempt: 0,
+    lastRing: 0,
+    pc: null,
+    pcInitAt: 0,
+    connectTimer: null,
+    cands: [],
+    stream: null,
+    audio: null,
+    srcNode: null,
+    an: null,
+    buf: null,
+    metaSeen: false,
+    muted: false,
+    name: '…',
+  })
+  peers.set(id, r)
+  renderStatus()
+  return r
+}
+
+function peerGone(id){
+  const p = peers.get(id)
+  if (!p) return
+  const known = p.metaSeen, nm = p.name
+  cleanupPeer(id)
+  if (known && !state.leaving) toast(`${nm} покинул канал`)
+}
+function cleanupPeer(id){
+  const p = peers.get(id)
+  if (!p) return
+  closePc(p)
+  if (p.audio){ try { p.audio.srcObject = null; p.audio.pause(); p.audio.remove() } catch (e) {} }
+  if (p.srcNode){ try { p.srcNode.disconnect() } catch (e) {} }
+  p.row.remove()
+  peers.delete(id)
+  if (!roster.children.length) roster.classList.remove('has')
+  renderStatus()
+}
+
+// ---------- медиа ----------
+function attachStream(s, r){
+  if (r.stream === s) return
+  r.stream = s
+  if (!r.audio){
+    const a = new Audio()
+    a.autoplay = true
+    a.setAttribute('playsinline', '')
+    a.muted = state.deafened
+    document.body.appendChild(a)
+    r.audio = a
+  }
+  r.audio.srcObject = s
+  r.audio.play().catch(() => {})
+  if (r.srcNode){ try { r.srcNode.disconnect() } catch (e) {} }
+  try {
+    r.srcNode = audioCtx.createMediaStreamSource(s)
+    r.an = audioCtx.createAnalyser(); r.an.fftSize = 256
+    r.buf = new Uint8Array(r.an.fftSize)
+    r.srcNode.connect(r.an)
+    r.srcNode.connect(mixAnalyser)
+  } catch (e) { console.warn(e) }
+}
+
+// ---------- MQTT: брокер, подписки, присутствие ----------
+function genId(){
+  const abc = 'abcdefghijklmnopqrstuvwxyz0123456789'
+  let s = ''
+  for (let i = 0; i < 10; i++) s += abc[Math.floor(Math.random() * abc.length)]
+  return s
+}
+
+function openBroker(attempts){
+  return new Promise((resolve, reject) => {
+    let done = false
+    const tryNext = () => {
+      if (done) return
+      if (attempts-- <= 0){ done = true; reject(new Error('брокеры недоступны')); return }
+      const url = BROKERS[brokerIndex % BROKERS.length]
+      brokerIndex++
+      let c = null
+      try {
+        c = mqtt.connect(url, {
+          clientId: 'vx' + myId,
+          keepalive: 25,
+          clean: true,
+          connectTimeout: 6000,
+          reconnectPeriod: 3500,
+          // «завещание»: если вкладка закрылась/оборвалась — брокер сам разошлёт bye
+          will: { topic: HB, payload: JSON.stringify({ id: myId, bye: true }), qos: 0, retain: false },
+        })
+      } catch (e){ setTimeout(tryNext, 50); return }
+
+      let connected = false, dead = false
+      const kill = () => {
+        if (dead) return
+        dead = true
+        clearTimeout(t)
+        try { c.end(true) } catch (e) {}
+        setTimeout(tryNext, 150)
+      }
+      const t = setTimeout(kill, 8000)
+
+      c.on('connect', () => {
+        connected = true
+        clearTimeout(t)
+        if (!done){ done = true; resolve(c) }   // реконнекты позже — не трогаем
+      })
+      c.on('error', () => { if (!connected) kill() })
+      c.on('close', () => { if (!connected) kill() })
+    }
+    tryNext()
+  })
+}
+
+function subscribeAll(c){
+  return new Promise((res, rej) => {
+    try {
+      c.subscribe([HB, dmTopic(myId)], { qos: 1 }, err => err ? rej(err) : res())
+    } catch (e){ rej(e) }
+  })
+}
+
+function publishHb(){
+  if (!client || !myId) return
+  try { client.publish(HB, JSON.stringify({ id: myId, n: state.name, m: state.muted }), { qos: 0 }) } catch (e) {}
+}
+function publishBye(){
+  if (!client || !myId) return
+  try { client.publish(HB, JSON.stringify({ id: myId, bye: true }), { qos: 0 }) } catch (e) {}
+}
+function dm(to, obj){
+  if (!client || !myId) return
+  obj.f = myId
+  try { client.publish(dmTopic(to), JSON.stringify(obj), { qos: 1 }) } catch (e) {}
+}
+
+function stopTimers(){
+  clearInterval(hbTimer); hbTimer = null
+  clearInterval(sweepTimer); sweepTimer = null
+  clearTimeout(offlineTimer); offlineTimer = null
+}
+
+async function startSession(){
+  if (client) return
+  const c = await openBroker(BROKERS.length)
+  client = c
+  await subscribeAll(c)
+  c.on('message', onMessage)
+  c.on('offline', () => {
+    if (client !== c) return
+    clearTimeout(offlineTimer)
+    offlineTimer = setTimeout(failover, 25000)
+  })
+  c.on('connect', () => {
+    if (client !== c) return
+    clearTimeout(offlineTimer)
+    subscribeAll(c).catch(() => {})   // после реконнекта сессия чистая — переподписываемся
+    publishHb()
+  })
+  stopTimers()
+  hbTimer = setInterval(publishHb, 3000)
+  sweepTimer = setInterval(sweep, 4000)
+  publishHb()
+}
+
+function failover(){
+  if (!state.joined || state.leaving) return
+  if (client){ try { client.end(true) } catch (e) {} client = null }
+  startSession().catch(() => {
+    toast('сеть сигналинга потеряна — повторяю…', 'err')
+    offlineTimer = setTimeout(failover, 6000)
+  })
+}
+
+// ---------- входящие сообщения брокера ----------
+function onMessage(topic, payload){
+  let m
+  try { m = JSON.parse(payload.toString()) } catch (e){ return }
+  if (!m || typeof m !== 'object') return
+  if (typeof m.id === 'string'){
+    if (m.id === myId) return
+    if (m.bye === true){ if (peers.has(m.id)) peerGone(m.id); return }
+    onHb(m)
+  } else if (typeof m.f === 'string' && m.f !== myId){
+    onSignal(m.f, m)
+  }
+}
+
+function onHb(m){
+  let p = peers.get(m.id)
+  if (!p){
+    p = addPeer(m.id)
+    publishHb()   // сразу отвечаю своим присутствием — нас找到 быстрее
+    renderStatus()
+  }
+  p.lastSeen = Date.now()
+  if (typeof m.n === 'string' && m.n){
+    if (p.name !== m.n){
+      p.name = m.n.slice(0, 24)
+      p.nm.textContent = p.name
+      p.avatar.style.setProperty('--ac', avColor(p.name))
+      p.avatarSpan.textContent = (p.name[0] || '?').toUpperCase()
+    }
+    if (!p.metaSeen){ p.metaSeen = true; toast(`${p.name} в канале`); renderStatus() }
+  }
+  p.muted = !!m.m
+  p.row.classList.toggle('muted', p.muted)
+  // инициатором соединения всегда выступает пир с бОльшим id — без коллизий
+  if (myId > m.id && !p.pc && Date.now() - (p.lastAttempt || 0) > 4000) attemptConnect(p)
+}
+
+// ---------- WebRTC ----------
+function pcState(pc){
+  if (!pc) return 'none'
+  let st = pc.connectionState
+  if (!st) st = pc.iceConnectionState
+  if (st === 'completed') st = 'connected'
+  return st || 'none'
+}
+
+function wirePc(p, pc){
+  pc.onicecandidate = e => {
+    if (e.candidate) dm(p.id, { k: 'cand', c: {
+      candidate: e.candidate.candidate,
+      sdpMid: e.candidate.sdpMid,
+      sdpMLineIndex: e.candidate.sdpMLineIndex,
+    }})
+  }
+  pc.ontrack = ev => { if (ev.streams && ev.streams[0]) attachStream(ev.streams[0], p) }
+  const onState = () => { if (pcState(pc) === 'connected') clearTimeout(p.connectTimer) }
+  pc.onconnectionstatechange = onState
+  pc.oniceconnectionstatechange = onState
+}
+
+function closePc(p){
+  clearTimeout(p.connectTimer); p.connectTimer = null
+  p.cands = []
+  const pc = p.pc
+  if (!pc) return
+  p.pc = null
+  try { pc.onicecandidate = null; pc.ontrack = null; pc.onconnectionstatechange = null; pc.oniceconnectionstatechange = null } catch (e) {}
+  try { pc.close() } catch (e) {}
+}
+
+function flushCands(p){
+  if (p.cands && p.pc){
+    for (const c of p.cands){ try { p.pc.addIceCandidate(c).catch(() => {}) } catch (e) {} }
+  }
+  p.cands = []
+}
+
+async function attemptConnect(p){
+  if (state.leaving || !state.joined || !localStream) return
+  p.lastAttempt = Date.now()
+  closePc(p)
+  const pc = new RTCPeerConnection(rtcConfig)
+  p.pc = pc; p.pcInitAt = Date.now()
+  wirePc(p, pc)
+  localStream.getTracks().forEach(t => pc.addTrack(t, localStream))
+  p.connectTimer = setTimeout(() => {
+    if (p.pc === pc && pcState(pc) !== 'connected') closePc(p)
+  }, 16000)
+  try {
+    const offer = await pc.createOffer()
+    await pc.setLocalDescription(offer)
+    if (p.pc !== pc) return
+    dm(p.id, { k: 'offer', sdp: { type: 'offer', sdp: pc.localDescription.sdp } })
+  } catch (e){ if (p.pc === pc) closePc(p) }
+}
+
+async function onSignal(from, m){
+  if (!state.joined || state.leaving || from === myId || !localStream) return
+
+  if (m.k === 'offer'){
+    if (peers.size > 24) return
+    const p = peers.get(from) || addPeer(from)
+    p.lastSeen = Date.now()
+    closePc(p)
+    const pc = new RTCPeerConnection(rtcConfig)
+    p.pc = pc; p.pcInitAt = Date.now()
+    wirePc(p, pc)
+    localStream.getTracks().forEach(t => pc.addTrack(t, localStream))
+    try {
+      await pc.setRemoteDescription(m.sdp)
+      if (p.pc !== pc) return
+      const ans = await pc.createAnswer()
+      await pc.setLocalDescription(ans)
+      if (p.pc !== pc) return
+      dm(from, { k: 'answer', sdp: { type: 'answer', sdp: pc.localDescription.sdp } })
+      flushCands(p)
+    } catch (e){ if (p.pc === pc) closePc(p) }
+
+  } else if (m.k === 'answer'){
+    const p = peers.get(from)
+    if (!p || !p.pc) return
+    try {
+      await p.pc.setRemoteDescription(m.sdp)
+      flushCands(p)
+    } catch (e) {}
+
+  } else if (m.k === 'cand'){
+    const p = peers.get(from)
+    if (!p) return
+    if (p.pc && p.pc.remoteDescription){
+      try { p.pc.addIceCandidate(m.c).catch(() => {}) } catch (e) {}
+    } else {
+      (p.cands = p.cands || []).push(m.c)
+    }
+
+  } else if (m.k === 'ring'){
+    // противоположная сторона просит перезвонить (её pc умер)
+    const p = peers.get(from)
+    if (!p) return
+    p.lastSeen = Date.now()
+    if (Date.now() - (p.lastAttempt || 0) > 3000) attemptConnect(p)
+  }
+}
+
+// ---------- периодический обход: чистка мёртвых, починка соединений ----------
+function sweep(){
+  if (!state.joined) return
+  const now = Date.now()
+  for (const [id, p] of [...peers]){
+    const stale = now - p.lastSeen
+    if (stale > 45000){ peerGone(id); continue }
+    if (stale > 18000 && pcState(p.pc) !== 'connected'){ peerGone(id); continue }
+
+    const st = pcState(p.pc)
+    if (myId > id){
+      // я — инициатор: держу соединение живым
+      if (st === 'connected' || st === 'new' || st === 'connecting') continue
+      if (st === 'disconnected' && now - (p.pcInitAt || 0) < 25000) continue
+      if (now - (p.lastAttempt || 0) < 5000) continue
+      attemptConnect(p)
+    } else {
+      // я — отвечающий: если всё умерло, прошу перезвонить
+      if (!p.metaSeen || now - (p.discoveredAt || 0) < 10000 || now - (p.lastRing || 0) < 8000) continue
+      if (st === 'failed' || st === 'closed' || st === 'none'){
+        p.lastRing = now
+        dm(id, { k: 'ring' })
+      } else if (st === 'disconnected' && now - (p.pcInitAt || 0) > 25000){
+        p.lastRing = now
+        closePc(p)
+        dm(id, { k: 'ring' })
+      }
+    }
+  }
+}
+
+// ---------- публичные: подключиться / покинуть ----------
+async function connect(){
+  if (state.joined || state.joining) return
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    toast('Микрофон недоступен — откройте страницу по HTTPS', 'err'); return
+  }
+  state.joining = true; state.leaving = false
+  render()
+
+  try { await loadMQTT() }
+  catch (e){ toast('Не загрузился сетевой модуль — проверьте интернет', 'err'); failStart(); return }
+
+  let stream
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      video: false,
+    })
+  } catch (e){ toast('Доступ к микрофону не выдан', 'err'); failStart(); return }
+
+  ensureAudio()
+  try { await audioCtx.resume() } catch (e) {}
+
+  localStream = stream
+  selfSrc = audioCtx.createMediaStreamSource(stream)
+  selfAn = audioCtx.createAnalyser(); selfAn.fftSize = 256
+  selfBuf = new Uint8Array(selfAn.fftSize)
+  selfSrc.connect(selfAn)
+  selfSrc.connect(mixAnalyser)
+
+  myId = genId()
+  brokerIndex = 0
+
+  try { await startSession() }
+  catch (e){
+    toast('Сигнальная сеть недоступна — проверьте интернет', 'err')
+    failStart(); return
+  }
+
+  state.joined = true; state.joining = false
+  selfRow = makeRow(state.name, true)
+  selfRow.row.classList.toggle('muted', state.muted)
+  render()
+  toast('вы в канале')
+}
+
+function failStart(){
+  if (state.joined) return
+  state.joining = false
+  stopTimers()
+  if (client){ try { client.end(true) } catch (e) {} client = null }
+  if (selfSrc){ try { selfSrc.disconnect() } catch (e) {} selfSrc = null; selfAn = null }
+  if (localStream){ localStream.getTracks().forEach(t => t.stop()); localStream = null }
+  render()
+}
+
+function disconnect(){
+  state.leaving = true
+  stopTimers()
+  publishBye()
+  if (client){ try { client.end(true) } catch (e) {} client = null }
+  for (const id of [...peers.keys()]) cleanupPeer(id)
+  if (selfRow){ selfRow.row.remove(); selfRow = null }
+  if (!roster.children.length) roster.classList.remove('has')
+  if (selfSrc){ try { selfSrc.disconnect() } catch (e) {} selfSrc = null; selfAn = null }
+  if (localStream){ localStream.getTracks().forEach(t => t.stop()); localStream = null }
+  brokerIndex = 0
+  state.joined = false; state.joining = false; state.leaving = false; state.muted = false
+  render()
+}
+
+// ---------- рендер ----------
+function renderStatus(){
+  const count = peers.size + (state.joined ? 1 : 0)
+  topbar.classList.toggle('live', state.joined)
+  statusText.textContent = state.joining ? 'подключение…' : (state.joined ? `в канале · ${count}` : 'вне канала')
+  chSub.innerHTML = `<b>${count}</b> ${plural(count, 'человек', 'человека', 'человек')} в канале · голос идёт напрямую p2p`
+  waveLbl.textContent = state.joined ? 'эфир' : 'ожидание'
+  waveLbl.classList.toggle('on', state.joined)
+
+  if (!state.joined && !state.joining){
+    emptyTitle.textContent = 'Вы вне канала'
+    emptyText.textContent = 'Нажмите «Подключиться», разрешите микрофон — и вы в эфире. Ссылку из шапки отправьте друзьям: кто откроет её и нажмёт «Подключиться», окажется здесь же.'
+    empty.style.display = 'flex'
+  } else if (state.joined && peers.size === 0){
+    emptyTitle.textContent = 'Пока вы одни'
+    emptyText.textContent = 'Скопируйте ссылку-приглашение и отправьте её другу. Когда он откроет её и подключится, голос пойдёт напрямую между вами — без промежуточного сервера.'
+    empty.style.display = 'flex'
+  } else {
+    empty.style.display = 'none'
+  }
+}
+function renderBtns(){
+  joinBtn.disabled = state.joining
+  joinBtn.classList.toggle('stop', state.joined && !state.joining)
+  if (state.joining) joinBtn.innerHTML = `<span>Подключение…</span>${I.wave}`
+  else if (state.joined) joinBtn.innerHTML = `<span>Покинуть канал</span>${I.exit}`
+  else joinBtn.innerHTML = `<span>Подключиться</span>${I.wave}`
+  micBtn.disabled = !state.joined || state.joining
+  micBtn.innerHTML = state.muted ? I.micOff : I.mic
+  micBtn.classList.toggle('on', state.muted)
+  spkBtn.innerHTML = state.deafened ? I.spkOff : I.spk
+  spkBtn.classList.toggle('on', state.deafened)
+}
+function render(){ renderStatus(); renderBtns() }
+
+// ---------- живой цикл: уровни речи + осциллограф ----------
+function updateRow(r, lvl, t){
+  if (!r) return
+  r.avatar.style.setProperty('--l', lvl.toFixed(3))
+  for (let i = 0; i < r.bars.length; i++){
+    const w = Math.abs(Math.sin(i * 0.72 + r.phase + t * 0.005 + Math.sin(i * 0.3) * 0.5))
+    r.bars[i].style.height = (2 + lvl * 24 * (0.25 + 0.75 * w)).toFixed(1) + 'px'
+  }
+}
+function loop(){
+  const t = performance.now()
+  let sl = 0
+  if (selfAn && !state.muted) sl = Math.min(1, rmsLevel(selfAn, selfBuf) * 8)
+  selfLevel += (sl - selfLevel) * (sl > selfLevel ? 0.5 : 0.1)
+  updateRow(selfRow, selfLevel, t)
+  for (const r of peers.values()){
+    let target = 0
+    if (r.an && !r.muted) target = Math.min(1, rmsLevel(r.an, r.buf) * 8)
+    r.level += (target - r.level) * (target > r.level ? 0.5 : 0.1)
+    updateRow(r, r.level, t)
+  }
+  drawWave()
+  requestAnimationFrame(loop)
+}
+function drawWave(){
+  const w = wave.width, h = wave.height
+  if (!w || !h) return
+  wctx.clearRect(0, 0, w, h)
+  wctx.strokeStyle = 'rgba(255,255,255,0.07)'
+  wctx.lineWidth = 1
+  wctx.beginPath(); wctx.moveTo(0, h / 2); wctx.lineTo(w, h / 2); wctx.stroke()
+  if (!mixAnalyser || !state.joined) return
+  mixAnalyser.getByteTimeDomainData(mixBuf)
+  const n = mixBuf.length
+  wctx.beginPath()
+  for (let x = 0; x < w; x++){
+    const v = (mixBuf[(x * n / w) | 0] - 128) / 128
+    const y = h / 2 + v * h * 0.42
+    x === 0 ? wctx.moveTo(x, y) : wctx.lineTo(x, y)
+  }
+  wctx.strokeStyle = 'rgba(255,255,255,0.85)'
+  wctx.lineWidth = Math.max(1.2, dpr * 1.2)
+  wctx.stroke()
+}
+
+// ---------- размеры канвасов ----------
+function sizeCanvases(){
+  dpr = Math.min(2, window.devicePixelRatio || 1)
+  const r = wave.getBoundingClientRect()
+  wave.width = Math.max(1, r.width * dpr); wave.height = Math.max(1, r.height * dpr)
+  if (gateCanvas && gateCanvas.isConnected){
+    const g = gateCanvas.getBoundingClientRect()
+    gateCanvas.width = Math.max(1, g.width * dpr); gateCanvas.height = Math.max(1, g.height * dpr)
+  }
+}
+window.addEventListener('resize', sizeCanvases)
+
+// ---------- анимация волны на экране входа ----------
+let gateAlive = true
+function gateLoop(t){
+  if (!gateAlive || !gateCanvas.isConnected) return
+  const w = gateCanvas.width, h = gateCanvas.height
+  if (w){
+    gctx.clearRect(0, 0, w, h)
+    gctx.beginPath()
+    for (let x = 0; x <= w; x += 2){
+      const env = Math.sin(x * 0.006 - t * 0.0011) * Math.sin(x * 0.0023 + t * 0.0006)
+      const y = h / 2 + Math.sin(x * 0.02 + t * 0.004) * env * h * 0.34
+      x === 0 ? gctx.moveTo(x, y) : gctx.lineTo(x, y)
+    }
+    gctx.strokeStyle = 'rgba(255,255,255,0.85)'
+    gctx.lineWidth = 1.3 * dpr
+    gctx.stroke()
+  }
+  requestAnimationFrame(gateLoop)
+}
+
+// ---------- события ----------
+function enter(){
+  const n = nameInput.value.trim()
+  if (!n){
+    nameInput.classList.add('err'); nameInput.focus()
+    setTimeout(() => nameInput.classList.remove('err'), 700)
+    return
+  }
+  state.name = n
+  try { localStorage.setItem('vox-name', n) } catch (e) {}
+  gate.classList.add('gone')
+  gateAlive = false
+  setTimeout(() => { gate.remove(); sizeCanvases() }, 480)
+  app.hidden = false
+  requestAnimationFrame(sizeCanvases)
+}
+enterBtn.onclick = enter
+nameInput.addEventListener('keydown', e => { if (e.key === 'Enter') enter() })
+
+joinBtn.onclick = () => state.joined ? disconnect() : connect()
+
+micBtn.onclick = () => {
+  if (!state.joined) return
+  state.muted = !state.muted
+  if (localStream) localStream.getAudioTracks().forEach(t => t.enabled = !state.muted)
+  if (selfRow) selfRow.row.classList.toggle('muted', state.muted)
+  publishHb()
+  renderBtns()
+}
+spkBtn.onclick = () => {
+  state.deafened = !state.deafened
+  for (const [, r] of peers) if (r.audio) r.audio.muted = state.deafened
+  if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {})
+  renderBtns()
+}
+
+async function copyInvite(){
+  const url = location.href.split('#')[0] + '#' + ROOM_ID
+  try {
+    await navigator.clipboard.writeText(url)
+  } catch (e){
+    const ta = document.createElement('textarea')
+    ta.value = url; ta.style.position = 'fixed'; ta.style.opacity = '0'
+    document.body.appendChild(ta); ta.select()
+    try { document.execCommand('copy') } catch (e2) {}
+    ta.remove()
+  }
+  toast('Ссылка скопирована — отправьте её другу')
+}
+linkBtn.onclick = copyInvite
+emptyLink.onclick = copyInvite
+
+// разблокировка аудио после касания (страховка для мобильных браузеров)
+document.addEventListener('pointerdown', () => {
+  if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {})
+  for (const [, r] of peers) if (r.audio) r.audio.play().catch(() => {})
+}, { passive: true })
+
+// при возврате на вкладку сразу отметиться; при закрытии — попрощаться
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && state.joined) publishHb()
+})
+window.addEventListener('pagehide', () => { if (state.joined) publishBye() })
+window.addEventListener('beforeunload', () => { if (state.joined) publishBye() })
+
+// ---------- инициализация ----------
+linkBtn.innerHTML = I.link
+emptyLink.innerHTML = `${I.link}<span>скопировать ссылку-приглашение</span>`
+enterArrow.innerHTML = I.arrow
+emptyIcon.innerHTML = I.wave
+roomTag.textContent = '#' + ROOM_ID
+chTitle.textContent = ROOM_ID
+document.title = `vox · #${ROOM_ID}`
+nameInput.value = localStorage.getItem('vox-name') || ''
+
+render()
+sizeCanvases()
+requestAnimationFrame(gateLoop)
+requestAnimationFrame(loop)
+</script>
+</body>
+</html>
